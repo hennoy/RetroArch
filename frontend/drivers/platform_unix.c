@@ -57,6 +57,7 @@
 
 #ifdef ANDROID
 #include <sys/system_properties.h>
+#include "../../runloop.h"
 #ifdef HAVE_SAF
 #include <vfs/vfs_implementation_saf.h>
 #include "../../menu/menu_cbs.h"
@@ -690,6 +691,14 @@ void android_show_saf_tree_picker(void)
    CALL_VOID_METHOD(env, g_android->activity->clazz, g_android->requestOpenDocumentTree);
 }
 #endif
+
+JNIEXPORT void JNICALL Java_com_retroarch_browser_retroactivity_RetroActivityFuture_requestRetroArchMenuToggle
+      (JNIEnv *env, jobject this_obj)
+{
+   (void)env;
+   (void)this_obj;
+   runloop_request_android_menu_toggle();
+}
 
 /*
  * Class:     com_retroarch_browser_retroactivity_RetroActivityCommon

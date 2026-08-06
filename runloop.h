@@ -331,6 +331,12 @@ RETRO_BEGIN_DECLS
 
 void runloop_path_fill_names(void);
 
+#ifdef ANDROID
+/* Thread-safe bridge used by Android UI controls. The request is consumed
+ * by the RetroArch runloop on its next frame. */
+void runloop_request_android_menu_toggle(void);
+#endif
+
 /**
  * runloop_environment_cb:
  * @cmd                          : Identifier of command.

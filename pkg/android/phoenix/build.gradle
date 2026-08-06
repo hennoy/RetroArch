@@ -144,7 +144,9 @@ android {
     }
     aarch64 {
       java.srcDirs += ['../play-core-stub']
-      res.srcDirs = ['res', 'res64']
+      // `res` is already provided by the main source set. Re-adding it here
+      // makes AGP merge every launcher resource twice.
+      res.srcDirs = ['res64']
     }
     ra32 {
       java.srcDirs += ['../play-core-stub']

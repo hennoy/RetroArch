@@ -403,6 +403,15 @@ static void runloop_game_ai_think_cb(void *userdata,
 
 static runloop_state_t runloop_state      = {0};
 
+#ifdef ANDROID
+static int android_menu_toggle_requested  = 0;
+
+void runloop_request_android_menu_toggle(void)
+{
+   __atomic_store_n(&android_menu_toggle_requested, 1, __ATOMIC_RELEASE);
+}
+#endif
+
 /* GLOBAL POINTER GETTERS */
 runloop_state_t *runloop_state_get_ptr(void)
 {
@@ -6080,6 +6089,11 @@ static enum runloop_state_enum runloop_check_state(
       input_st->flags |= INP_FLAG_BLOCK_HOTKEY;
 
    input_driver_collect_system_input(input_st, settings, &current_bits);
+
+#ifdef ANDROID
+   if (__atomic_exchange_n(&android_menu_toggle_requested, 0, __ATOMIC_ACQ_REL))
+      BIT256_SET(current_bits, RARCH_MENU_TOGGLE);
+#endif
 
 #ifdef HAVE_MENU
    last_input                       = current_bits;

@@ -1,9 +1,17 @@
 package com.retroarch.browser.retroactivity;
 
 import android.util.Log;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
+import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
+import android.view.Gravity;
+import android.view.KeyEvent;
 import android.view.PointerIcon;
 import android.view.View;
 import android.view.WindowManager;
+import android.widget.Button;
+import android.widget.LinearLayout;
 import android.content.Intent;
 import android.content.Context;
 import android.hardware.input.InputManager;
@@ -12,6 +20,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.Message;
+import com.retroarch.browser.mainmenu.MainMenuActivity;
 import com.retroarch.browser.preferences.util.ConfigFile;
 import com.retroarch.browser.preferences.util.UserPreferences;
 import java.lang.reflect.InvocationTargetException;
@@ -27,6 +36,10 @@ public final class RetroActivityFuture extends RetroActivityCamera {
 
   // Top-level window decor view
   private View mDecorView;
+
+  // Separate application panel used to stay above NativeActivity's SurfaceView
+  private View mGameNavigationPanel;
+  private WindowManager mGameNavigationWindowManager;
 
   // Constants used for Handler messages
   private static final int HANDLER_WHAT_TOGGLE_IMMERSIVE = 1;
@@ -64,6 +77,118 @@ public final class RetroActivityFuture extends RetroActivityCamera {
 
     // If QUITFOCUS parameter is provided then enable that Retroarch quits when focus is lost
     quitfocus = getIntent().hasExtra("QUITFOCUS");
+  }
+
+  @Override
+  public boolean dispatchKeyEvent(KeyEvent event) {
+    if (event.getKeyCode() == KeyEvent.KEYCODE_BACK) {
+      if (event.getAction() == KeyEvent.ACTION_UP) {
+        returnToGameLibrary();
+      }
+      return true;
+    }
+
+    return super.dispatchKeyEvent(event);
+  }
+
+  @Override
+  public void onBackPressed() {
+    returnToGameLibrary();
+  }
+
+  private void returnToGameLibrary() {
+    Intent library = new Intent(this, MainMenuActivity.class);
+    library.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT | Intent.FLAG_ACTIVITY_SINGLE_TOP);
+    startActivity(library);
+
+    // Do not finish this NativeActivity here. On affected Android devices,
+    // NativeActivity.onDestroy() blocks the UI thread while joining the still
+    // active RetroArch runloop, which makes the resumed game library ANR.
+  }
+
+  private void toggleRetroArchMenu() {
+    requestRetroArchMenuToggle();
+  }
+
+  private native void requestRetroArchMenuToggle();
+
+  private void addGameNavigationPanel() {
+    if (mGameNavigationPanel != null)
+      return;
+
+    LinearLayout navigationPanel = new LinearLayout(this);
+    navigationPanel.setOrientation(LinearLayout.VERTICAL);
+
+    Button gameButton = createNavigationButton("游", "返回游戏");
+    gameButton.setOnClickListener(new View.OnClickListener() {
+      @Override
+      public void onClick(View view) {
+        toggleRetroArchMenu();
+      }
+    });
+
+    Button returnButton = createNavigationButton("库", "返回游戏库");
+    returnButton.setOnClickListener(new View.OnClickListener() {
+      @Override
+      public void onClick(View view) {
+        returnToGameLibrary();
+      }
+    });
+
+    LinearLayout.LayoutParams gameParams = new LinearLayout.LayoutParams(dp(32), dp(40));
+    gameParams.bottomMargin = dp(4);
+    navigationPanel.addView(gameButton, gameParams);
+    navigationPanel.addView(returnButton, new LinearLayout.LayoutParams(dp(32), dp(40)));
+
+    WindowManager.LayoutParams buttonParams = new WindowManager.LayoutParams(
+      dp(32), dp(84), WindowManager.LayoutParams.TYPE_APPLICATION_PANEL,
+      WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        | WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL
+        | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+      PixelFormat.TRANSLUCENT);
+    buttonParams.gravity = Gravity.CENTER_VERTICAL | Gravity.RIGHT;
+    buttonParams.x = 0;
+    buttonParams.y = 0;
+    buttonParams.token = mDecorView.getWindowToken();
+
+    try {
+      WindowManager windowManager = (WindowManager) getSystemService(WINDOW_SERVICE);
+      windowManager.addView(navigationPanel, buttonParams);
+      mGameNavigationWindowManager = windowManager;
+      mGameNavigationPanel = navigationPanel;
+    } catch (RuntimeException e) {
+      Log.e("RetroActivityFuture", "Unable to add game navigation panel", e);
+    }
+  }
+
+  private Button createNavigationButton(String label, String description) {
+    Button button = new Button(this);
+    button.setText(label);
+    button.setContentDescription(description);
+    button.setTextColor(Color.WHITE);
+    button.setTextSize(14);
+    button.setAllCaps(false);
+    button.setMinHeight(0);
+    button.setMinWidth(0);
+    button.setPadding(0, 0, 0, 0);
+
+    try {
+      button.setTypeface(Typeface.createFromAsset(getAssets(),
+        "pkg/chinese-fallback-font.ttf"), Typeface.BOLD);
+    } catch (RuntimeException e) {
+      Log.w("RetroActivityFuture", "Unable to load game navigation button font", e);
+    }
+
+    GradientDrawable background = new GradientDrawable();
+    background.setColor(Color.argb(178, 22, 31, 38));
+    background.setCornerRadius(dp(8));
+    background.setStroke(dp(1), Color.argb(210, 95, 220, 201));
+    button.setBackground(background);
+    return button;
+  }
+
+  private int dp(int value) {
+    return Math.round(value * getResources().getDisplayMetrics().density);
   }
 
   @Override
@@ -135,6 +260,16 @@ public final class RetroActivityFuture extends RetroActivityCamera {
 
   @Override
   public void onDestroy() {
+    if (mGameNavigationWindowManager != null && mGameNavigationPanel != null) {
+      try {
+        mGameNavigationWindowManager.removeViewImmediate(mGameNavigationPanel);
+      } catch (RuntimeException e) {
+        Log.w("RetroActivityFuture", "Unable to remove game navigation panel", e);
+      }
+      mGameNavigationPanel = null;
+      mGameNavigationWindowManager = null;
+    }
+
     super.onDestroy();
     isRunning = false;
   }
@@ -142,6 +277,9 @@ public final class RetroActivityFuture extends RetroActivityCamera {
   @Override
   public void onWindowFocusChanged(boolean hasFocus) {
     super.onWindowFocusChanged(hasFocus);
+
+    if (hasFocus)
+      addGameNavigationPanel();
 
     mHandlerSendUiMessage(HANDLER_WHAT_TOGGLE_IMMERSIVE, hasFocus);
 

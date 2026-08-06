@@ -1,7 +1,11 @@
 package com.retroarch.browser.preferences.util;
 
 import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import android.annotation.TargetApi;
 import android.content.Context;
@@ -20,6 +24,29 @@ public final class UserPreferences
 {
 	// Logging tag.
 	private static final String TAG = "UserPreferences";
+	private static final String CHINESE_FALLBACK_FONT_ASSET =
+			"pkg/chinese-fallback-font.ttf";
+	private static final String BUNDLED_OVERLAY_ASSET = "overlays";
+	private static final String[][] BUNDLED_CORES = {
+			{"cores/fbneo_libretro_android.so.zip", "fbneo_libretro_android.so",
+					"info/fbneo_libretro.info"},
+			{"cores/fceumm_libretro_android.so.zip", "fceumm_libretro_android.so",
+					"info/fceumm_libretro.info"},
+			{"cores/mame2003_plus_libretro_android.so.zip",
+					"mame2003_plus_libretro_android.so", "info/mame2003_plus_libretro.info"},
+			{"cores/mame2010_libretro_android.so.zip", "mame2010_libretro_android.so",
+					"info/mame2010_libretro.info"},
+			{"cores/nestopia_libretro_android.so.zip", "nestopia_libretro_android.so",
+					"info/nestopia_libretro.info"},
+			{"cores/quicknes_libretro_android.so.zip", "quicknes_libretro_android.so",
+					"info/quicknes_libretro.info"},
+			{"cores/snes9x_libretro_android.so.zip", "snes9x_libretro_android.so",
+					"info/snes9x_libretro.info"},
+			{"cores/snes9x2005_libretro_android.so.zip", "snes9x2005_libretro_android.so",
+					"info/snes9x2005_libretro.info"},
+			{"cores/snes9x2010_libretro_android.so.zip", "snes9x2010_libretro_android.so",
+					"info/snes9x2010_libretro.info"}
+	};
 
 	// Disallow explicit instantiation.
 	private UserPreferences()
@@ -140,8 +167,19 @@ public final class UserPreferences
 			int version      = ctx.getPackageManager().getPackageInfo(ctx.getPackageName(), 0).versionCode;
 			int last_version = config.keyExists("bundle_assets_extract_last_version") ?
 					config.getInt("bundle_assets_extract_last_version") : 0;
+			boolean packageChanged = version != last_version;
+			File chineseFallbackFont = new File(dstPath + File.separator
+					+ dstPathSubdir + File.separator + CHINESE_FALLBACK_FONT_ASSET);
 
-			if (version == last_version)
+			if (packageChanged || !chineseFallbackFont.isFile()
+					|| chineseFallbackFont.length() == 0)
+				copyBundledAsset(ctx, CHINESE_FALLBACK_FONT_ASSET, chineseFallbackFont);
+
+			installBundledCores(ctx, dataDir, packageChanged);
+			copyBundledAssetTree(ctx, BUNDLED_OVERLAY_ASSET,
+					new File(dataDir, BUNDLED_OVERLAY_ASSET), packageChanged);
+
+			if (!packageChanged)
 				return;
 
 			config.setString("bundle_assets_src_path", ctx.getApplicationInfo().sourceDir);
@@ -172,6 +210,163 @@ public final class UserPreferences
 		catch (IOException e)
 		{
 			Log.e(TAG, "Failed to save config file to: " + path);
+		}
+	}
+
+	private static void installBundledCores(Context ctx, String dataDir,
+			boolean packageChanged)
+	{
+		File coreDir = new File(dataDir, "cores");
+		File infoDir = new File(dataDir, "info");
+
+		for (String[] bundledCore : BUNDLED_CORES)
+		{
+			String archiveAssetPath = bundledCore[0];
+			String coreFileName = bundledCore[1];
+			String infoAssetPath = bundledCore[2];
+			File coreDestination = new File(coreDir, coreFileName);
+			File infoDestination = new File(infoDir, new File(infoAssetPath).getName());
+
+			if (packageChanged || !coreDestination.isFile()
+					|| coreDestination.length() == 0)
+				extractBundledCore(ctx, archiveAssetPath, coreFileName, coreDestination);
+
+			if (packageChanged || !infoDestination.isFile()
+					|| infoDestination.length() == 0)
+				copyBundledAsset(ctx, infoAssetPath, infoDestination);
+		}
+	}
+
+	private static void extractBundledCore(Context ctx, String archiveAssetPath,
+			String expectedEntryName, File destination)
+	{
+		File parent = destination.getParentFile();
+		if (parent == null || (!parent.isDirectory() && !parent.mkdirs()))
+		{
+			Log.e(TAG, "Failed to create bundled core directory: " + parent);
+			return;
+		}
+
+		File temporary = new File(destination.getPath() + ".tmp");
+		if (temporary.exists() && !temporary.delete())
+		{
+			Log.e(TAG, "Failed to remove temporary bundled core: " + temporary);
+			return;
+		}
+
+		boolean extracted = false;
+		try (ZipInputStream archive = new ZipInputStream(
+				ctx.getAssets().open(archiveAssetPath)))
+		{
+			ZipEntry entry;
+			while ((entry = archive.getNextEntry()) != null)
+			{
+				String entryName = entry.getName();
+				String baseName = new File(entryName).getName();
+				if (entry.isDirectory() || !entryName.equals(expectedEntryName)
+						|| !baseName.equals(expectedEntryName) || extracted)
+					throw new IOException("Unexpected bundled core entry: " + entryName);
+
+				try (FileOutputStream output = new FileOutputStream(temporary))
+				{
+					byte[] buffer = new byte[8192];
+					int count;
+					while ((count = archive.read(buffer)) != -1)
+						output.write(buffer, 0, count);
+					output.getFD().sync();
+				}
+
+				extracted = true;
+				archive.closeEntry();
+			}
+
+			if (!extracted || temporary.length() == 0)
+				throw new IOException("Bundled core archive is empty: " + archiveAssetPath);
+
+			if (!temporary.renameTo(destination))
+			{
+				if (destination.exists() && !destination.delete())
+					throw new IOException("Failed to replace bundled core: " + destination);
+				if (!temporary.renameTo(destination))
+					throw new IOException("Failed to install bundled core: " + destination);
+			}
+
+			destination.setReadable(true, true);
+			destination.setExecutable(true, true);
+			Log.i(TAG, "Extracted bundled core to: " + destination);
+		}
+		catch (IOException e)
+		{
+			if (temporary.exists() && !temporary.delete())
+				Log.w(TAG, "Failed to remove partial bundled core: " + temporary);
+			Log.e(TAG, "Failed to extract bundled core " + archiveAssetPath
+					+ " to " + destination, e);
+		}
+	}
+
+	private static void copyBundledAsset(Context ctx, String assetPath, File destination)
+	{
+		File parent = destination.getParentFile();
+		if (parent == null || (!parent.isDirectory() && !parent.mkdirs()))
+		{
+			Log.e(TAG, "Failed to create bundled asset directory: " + parent);
+			return;
+		}
+
+		try (InputStream input = ctx.getAssets().open(assetPath);
+				FileOutputStream output = new FileOutputStream(destination))
+		{
+			byte[] buffer = new byte[8192];
+			int count;
+			while ((count = input.read(buffer)) != -1)
+				output.write(buffer, 0, count);
+			output.getFD().sync();
+			Log.i(TAG, "Copied bundled asset to: " + destination);
+		}
+		catch (IOException e)
+		{
+			Log.e(TAG, "Failed to copy bundled asset " + assetPath
+					+ " to " + destination, e);
+		}
+	}
+
+	private static void copyBundledAssetTree(Context ctx, String assetPath,
+			File destination, boolean packageChanged)
+	{
+		try
+		{
+			String[] children = ctx.getAssets().list(assetPath);
+			if (children == null || children.length == 0)
+			{
+				if (packageChanged || !destination.isFile()
+						|| destination.length() == 0)
+					copyBundledAsset(ctx, assetPath, destination);
+				return;
+			}
+
+			if (!destination.isDirectory() && !destination.mkdirs())
+			{
+				Log.e(TAG, "Failed to create bundled asset tree directory: "
+						+ destination);
+				return;
+			}
+
+			for (String child : children)
+			{
+				if (child.equals(".") || child.equals("..")
+						|| child.indexOf('/') >= 0 || child.indexOf('\\') >= 0)
+				{
+					Log.e(TAG, "Rejected bundled asset tree child: " + child);
+					continue;
+				}
+
+				copyBundledAssetTree(ctx, assetPath + "/" + child,
+						new File(destination, child), packageChanged);
+			}
+		}
+		catch (IOException e)
+		{
+			Log.e(TAG, "Failed to enumerate bundled asset tree: " + assetPath, e);
 		}
 	}
 

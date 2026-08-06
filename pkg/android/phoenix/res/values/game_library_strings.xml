@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="game_library_title">游戏库</string>
+    <string name="game_library_subtitle">本地游戏与云游戏</string>
+    <string name="game_library_local_tab">本地游戏</string>
+    <string name="game_library_cloud_tab">云游戏</string>
+    <string name="game_library_retroarch_menu">RetroArch 菜单</string>
+    <string name="game_library_refresh">刷新</string>
+    <string name="game_library_scanning">正在扫描本地游戏…</string>
+    <string name="game_library_empty">还没有发现本地游戏</string>
+    <string name="game_library_empty_hint">请把 ROM 放到 RetroArch/games，或当前测试目录 Download/RetroArchTest</string>
+    <string name="game_library_cloud_title">云游戏</string>
+    <string name="game_library_cloud_placeholder">云端游戏库正在准备中</string>
+    <string name="game_library_cloud_hint">当前版本不会连接云服务，后续可在这里接入账号、游戏目录和下载功能。</string>
+    <string name="game_library_cloud_badge">敬请期待</string>
+    <string name="game_library_choose_core">选择运行核心</string>
+    <string name="game_library_missing_core">核心文件尚未安装：%1$s</string>
+    <string name="game_library_scan_failed">扫描本地游戏失败，请检查存储权限。</string>
+    <string name="game_library_game_count">已发现 %1$d 个游戏</string>
+</resources>
